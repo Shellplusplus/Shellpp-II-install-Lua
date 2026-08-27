@@ -1,4 +1,4 @@
--- Production Shell++ II installer for Xiaomi Band 10.
+-- Production Shell++ II installer for Xiaomi Band 10 Pro.
 --
 -- Run performs, in order:
 --   supervisor LOAD -> apply restored boot intents -> INSTALL 0 -> 1 -> 2.
@@ -7,7 +7,6 @@
 
 local lvgl = require("lvgl")
 
-local TARGET_ID_PREFIX = "xiaomi-band-10-pro-"
 local FIRMWARE_VERSION_PROPERTY = "ro.build.version"
 local FIRMWARE_VERSION_OUTPUT = "/data/shellpp-installer-firmware-version.tmp"
 local MODULE_PATH
@@ -19,8 +18,8 @@ local MODULE_MIN_SIZE = 512
 local MODULE_MAX_SIZE = 262144
 local STATUS_SIZE = 384
 local EXPECTED_MAGIC = 0x53505331 -- Shell++ status/control magic
-local EXPECTED_STATUS_ABI = 2
-local EXPECTED_BUILD_MARKER = 0x53494932
+local EXPECTED_STATUS_ABI = 3
+local EXPECTED_FIRMWARE_CODE
 local EXPECTED_CMD_MAGIC = 0x53505331 -- Shell++ control magic
 local CMD_INSTALL = 0x53510002
 local CMD_NOTIFY_LOADED = 0x53510004
@@ -32,7 +31,7 @@ local RESULT_COMPLETED = 5
 
 local function describe_error(code)
     if code == -95 then
-        return "native App removal requires reboot on firmware 3.101.036"
+        return "native App removal requires reboot on this firmware"
     elseif code == -22 then
         return "invalid supervisor command"
     elseif code == -19 then
@@ -88,10 +87,16 @@ local function detect_firmware_version()
 end
 
 local function module_path_for(version)
-    -- Shell++ II ships one 3.101.036-targeted Supervisor artifact.  Unlike
-    -- Canopus, the resource name is intentionally stable rather than having
-    -- one firmware-suffixed file per supported target.
-    return SCRIPT_PATH .. "shellpp_ii.bin"
+    return SCRIPT_PATH .. "shellpp_ii-" .. version .. ".bin"
+end
+
+local function firmware_code_for(version)
+    local major, minor, patch = version:match("^(%d+)%.(%d+)%.(%d+)$")
+    major, minor, patch = tonumber(major), tonumber(minor), tonumber(patch)
+    if not major or not minor or not patch or minor > 999 or patch > 999 then
+        return nil
+    end
+    return major * 1000000 + minor * 1000 + patch
 end
 
 local function supervisor_present()
@@ -186,8 +191,8 @@ local function read_status()
     if words[2] ~= EXPECTED_STATUS_ABI then
         return nil, "old Supervisor is resident; reboot and Run this build"
     end
-    if words[12] ~= EXPECTED_BUILD_MARKER then
-        return nil, "Supervisor build marker mismatch; reboot and Run this build"
+    if words[12] ~= EXPECTED_FIRMWARE_CODE then
+        return nil, "Supervisor firmware target mismatch; reboot and Run this build"
     end
     -- Canopus updates status from asynchronous native workers and therefore
     -- needs a sequence-pair consistency check. Shell++ II's control endpoint
@@ -330,7 +335,7 @@ lvgl.Label(root, {
     align = { type = lvgl.ALIGN.CENTER, x_ofs = 0, y_ofs = -202 },
 })
 lvgl.Label(root, {
-    text = "原生应用安装器 For 10Pro 3.101.036", text_color = 0x9DB7D8,
+    text = "原生应用安装器 For 10 Pro", text_color = 0x9DB7D8,
     text_font = lvgl.Font("MiSans-Regular", 20),
     width = 300, height = 47,
     align = { type = lvgl.ALIGN.CENTER, x_ofs = 0, y_ofs = -166 },
@@ -363,7 +368,12 @@ local function make_button(text, y, color, on_clicked)
 end
 
 local firmware_version = detect_firmware_version()
-if firmware_version then MODULE_PATH = module_path_for(firmware_version) end
+if firmware_version then
+    EXPECTED_FIRMWARE_CODE = firmware_code_for(firmware_version)
+    if EXPECTED_FIRMWARE_CODE then
+        MODULE_PATH = module_path_for(firmware_version)
+    end
+end
 local module_supported = false
 if MODULE_PATH then module_supported = verify_module_file() end
 if not module_supported then

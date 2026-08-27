@@ -27,7 +27,8 @@
             "temperatureUnitType": "celsius",
             "jsFilename": "_lua/_Lua/main.lua",
             "jsImgNames": [
-              "_lua/_Lua/shellpp_ii.bin",
+              "_lua/_Lua/shellpp_ii-3.101.036.bin",
+              "_lua/_Lua/shellpp_ii-3.101.043.bin",
               "_lua/_Lua/shellpp_ii_icon.bin"
             ],
             "fileRef": "layout引用"

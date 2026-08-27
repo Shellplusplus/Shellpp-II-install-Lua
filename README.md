@@ -1,20 +1,7 @@
 # Shell++ II Installer
 
-Xiaomi Band 10 Pro（固件 `3.101.036`）的 Shell++ II 安装表盘工程。
+本仓库保存 Xiaomi Band 10 Pro 的 Lua 安装器及其打包资源。多固件运行逻辑位于 `_Lua/main.lua`，目标 bin 由相邻构建器同步到 `_Lua` 和 `resources/_lua/_Lua`。
 
-## Lua 文件目录
+完整技术文档统一位于 [`../Shellpp-ii/docs/README.md`](../Shellpp-ii/docs/README.md)。安装器资源模型、版本选择和 Supervisor 协议见中央文档中的安装器协议与状态/控制 ABI。
 
-安装器 Lua 资源必须同时保留在以下两个目录，并保持内容一致：
-
-- `_Lua/`：表盘编辑器使用的资源目录。
-- `resources/_lua/_Lua/`：由 `resources/manifest.xml` 写入 `resource.bin` 的资源目录。
-
-每个目录只能包含以下三个文件：
-
-- `main.lua`
-- `shellpp_ii.bin`
-- `shellpp_ii_icon.bin`
-
-## 所需内容
-
-打包工程需要 `resource.bin`、`resources/manifest.xml`、`uidmap.map`、`capability.json` 和 `hashCode`。原生模块与图标由相邻 `shellpp-ii-build` 仓库执行 `./build.sh` 后更新；Lua 文件由安装器维护，构建脚本不会改写它。
+构建器管理两个 Lua 资源目录中的 `shellpp_ii-*.bin`，并从 packaged 目录重建 `resource.bin` 和 `hashCode`。它要求两处 `main.lua` 与图标逐字节一致，但不改写这些共享资源，也不改写 manifest、`uidmap.map` 或编辑器配置。
