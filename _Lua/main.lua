@@ -13,6 +13,8 @@ local MODULE_PATH
 local MODULE_NAME = "shellpp_ii"
 local MANAGER_ICON_RESOURCE = SCRIPT_PATH .. "shellpp_ii_icon.bin"
 local MANAGER_ICON_PATH = "/data/shellpp-ii/shellpp_ii_icon.bin"
+local SETTINGS_ICON_RESOURCE = SCRIPT_PATH .. "shellpp_ii_settings_icon.bin"
+local SETTINGS_ICON_PATH = "/data/shellpp-ii/shellpp_ii_settings_icon.bin"
 local DEVICE_PATH = "/dev/shellpp"
 local MODULE_MIN_SIZE = 512
 local MODULE_MAX_SIZE = 262144
@@ -22,6 +24,8 @@ local EXPECTED_STATUS_ABI = 3
 local EXPECTED_FIRMWARE_CODE
 local EXPECTED_CMD_MAGIC = 0x53505331 -- Shell++ control magic
 local CMD_INSTALL = 0x53510002
+local CMD_SETTINGS_START = 0x5351000B
+local SETTINGS_BUILD = 0x04350901
 local CMD_NOTIFY_LOADED = 0x53510004
 -- Canopus uses command suffix 0x0A for its restore-after-boot phase. Keep
 -- Shell++ on the same CPC1 command family while retaining its own magic.
@@ -164,6 +168,27 @@ local function stage_manager_icon()
     return true
 end
 
+local function stage_settings_icon()
+    local content = read_all(SETTINGS_ICON_RESOURCE, "rb")
+    if type(content) ~= "string" or #content ~= 16396
+        or content:sub(1, 12) ~= string.char(0x19, 0x10, 0, 0,
+            64, 0, 64, 0, 0, 1, 0, 0) then
+        return false, "Settings icon must be 64x64 ARGB8888"
+    end
+    local output = io.open(SETTINGS_ICON_PATH, "wb")
+    if not output then return false, "cannot stage Settings icon" end
+    local write_ok, write_result = pcall(output.write, output, content)
+    local close_ok, close_result = pcall(output.close, output)
+    if not write_ok or write_result == nil
+        or not close_ok or close_result == nil then
+        return false, "Settings icon write failed"
+    end
+    if read_all(SETTINGS_ICON_PATH, "rb") ~= content then
+        return false, "Settings icon verification failed"
+    end
+    return true
+end
+
 local function bytes_to_words(content)
     if type(content) ~= "string" or #content ~= STATUS_SIZE then return nil end
     local words = {}
@@ -194,6 +219,9 @@ local function read_status()
     if words[12] ~= EXPECTED_FIRMWARE_CODE then
         return nil, "Supervisor firmware target mismatch; reboot and Run this build"
     end
+    if words[21] ~= SETTINGS_BUILD then
+        return nil, "Settings module build mismatch; reboot and Run this build"
+    end
     -- Canopus updates status from asynchronous native workers and therefore
     -- needs a sequence-pair consistency check. Shell++ II's control endpoint
     -- completes each command synchronously inside write(), so the returned
@@ -207,6 +235,7 @@ local function read_status()
         app_registered = words[15],
         launcher_published = words[16],
         loaded_notified = words[17],
+        settings_installed = words[22],
     }
 end
 
@@ -242,21 +271,21 @@ local function execute_step(command, arg0)
         return false, string.format("result=%d: %s",
             current.pending_state, describe_error(current.error_code))
     end
+    if command == CMD_SETTINGS_START and current.settings_installed ~= 1 then
+        return false, "Settings template installation was not confirmed"
+    end
     return true
 end
 
-local steps = {
-    { command = CMD_NOTIFY_LOADED, arg0 = 0,
-      progress = "Sending Shell++ loaded notification..." },
+local base_steps = {
     { command = CMD_RESTORE_AFTER_BOOT, arg0 = 0,
       progress = "Loading enabled modules..." },
     { command = CMD_INSTALL, arg0 = 0,
       progress = "Registering Manager..." },
     { command = CMD_INSTALL, arg0 = 1,
       progress = "Registering module apps..." },
-    { command = CMD_INSTALL, arg0 = 2,
-      progress = "Publishing Launcher entries..." },
 }
+local steps = {}
 
 local function finish_run(timer, success, message)
     timer:delete()
@@ -285,7 +314,20 @@ local function run_next_step(timer)
     end
 end
 
-local function start_run_timer()
+local function start_run_timer(with_launcher, with_settings)
+    steps = {}
+    for i, step in ipairs(base_steps) do steps[i] = step end
+    if with_launcher then
+        steps[#steps + 1] = { command = CMD_INSTALL, arg0 = 2,
+            progress = "Publishing Launcher entries..." }
+    end
+    if with_settings then
+        steps[#steps + 1] = { command = CMD_SETTINGS_START,
+            arg0 = SETTINGS_BUILD, progress = "Installing Settings entry..." }
+    end
+    steps[#steps + 1] = { command = CMD_NOTIFY_LOADED,
+        arg0 = with_settings and (with_launcher and 2 or 3) or 1,
+        progress = "Sending Shell++ loaded notification..." }
     run_phase = 1
     local created = lvgl.Timer {
         period = 1000,
@@ -350,7 +392,7 @@ log_panel:clear_flag(lvgl.FLAG.SCROLLABLE)
 
 local function make_button(text, y, color, on_clicked)
     local button = lvgl.Object(root, {
-        w = 220, h = 52, bg_color = color, bg_opa = lvgl.OPA(100),
+        w = 304, h = 40, bg_color = color, bg_opa = lvgl.OPA(100),
         radius = 16,
         align = { type = lvgl.ALIGN.CENTER, x_ofs = 0, y_ofs = y },
     })
@@ -358,7 +400,7 @@ local function make_button(text, y, color, on_clicked)
     button:add_flag(lvgl.FLAG.CLICKABLE)
     lvgl.Label(button, {
         text = text, text_color = 0xFFFFFF, align = lvgl.ALIGN.CENTER,
-        text_font = lvgl.Font("MiSans-Regular", 22),
+        text_font = lvgl.Font("MiSans-Regular", 20),
     })
     button:onClicked(function()
         local ok, message = pcall(on_clicked)
@@ -370,6 +412,7 @@ end
 local firmware_version = detect_firmware_version()
 if firmware_version then
     EXPECTED_FIRMWARE_CODE = firmware_code_for(firmware_version)
+    SETTINGS_BUILD = EXPECTED_FIRMWARE_CODE == 3101036 and 0x03650901 or 0x04350901
     if EXPECTED_FIRMWARE_CODE then
         MODULE_PATH = module_path_for(firmware_version)
     end
@@ -387,15 +430,21 @@ if not module_supported then
     return
 end
 
-local run_button
-run_button = make_button("Run", -112, 0x14508A, function()
+local run_buttons = {}
+local function start_run(with_launcher, with_settings)
     clear_armed = false
+    if with_settings and EXPECTED_FIRMWARE_CODE ~= 3101043 and EXPECTED_FIRMWARE_CODE ~= 3101036 then
+        set_status("Settings requires firmware 3.101.036 or 3.101.043", 0xFF9A9A)
+        return
+    end
     if run_attempted then
         set_status("Run can only be used once; reboot before retrying")
         return
     end
     run_attempted = true
-    run_button:clear_flag(lvgl.FLAG.CLICKABLE)
+    for _, button in ipairs(run_buttons) do
+        button:clear_flag(lvgl.FLAG.CLICKABLE)
+    end
     local valid, validation_error = verify_module_file()
     if not valid then
         set_status("LOAD failed: " .. tostring(validation_error)
@@ -424,15 +473,32 @@ run_button = make_button("Run", -112, 0x14508A, function()
         set_status("Run failed: " .. tostring(icon_error), 0xFF9A9A)
         return
     end
-    local started, timer_error = start_run_timer()
+    if with_settings then
+        local settings_ok, settings_error = stage_settings_icon()
+        if not settings_ok then
+            set_status("Run failed: " .. tostring(settings_error), 0xFF9A9A)
+            return
+        end
+    end
+    local started, timer_error = start_run_timer(with_launcher, with_settings)
     if not started then
         set_status("Run failed: " .. tostring(timer_error), 0xFF9A9A)
     else
         set_status("Supervisor loaded; scheduling boot restore...")
     end
+end
+
+run_buttons[1] = make_button("Run (Both)", -116, 0x14508A, function()
+    start_run(true, true)
+end)
+run_buttons[2] = make_button("Run (Launcher)", -72, 0x14508A, function()
+    start_run(true, false)
+end)
+run_buttons[3] = make_button("Run (Settings)", -28, 0x14508A, function()
+    start_run(false, true)
 end)
 
-make_button("Uninstall", -48, 0x8A1F14, function()
+make_button("Uninstall", 16, 0x8A1F14, function()
     if run_timer then
         set_status("An installer operation is in progress", 0xFFD27A)
         return
@@ -446,7 +512,7 @@ make_button("Uninstall", -48, 0x8A1F14, function()
     end
 end)
 
-make_button("Clear Env", 16, 0x65451A, function()
+make_button("Clear Env", 60, 0x65451A, function()
     if run_timer then
         clear_armed = false
         set_status("Run is in progress; reboot before clearing")
@@ -465,7 +531,7 @@ make_button("Clear Env", 16, 0x65451A, function()
     end
 end)
 
-make_button("Reboot", 80, 0x3C526B, function()
+make_button("Reboot", 104, 0x3C526B, function()
     set_status("Rebooting device...", 0xBFD9FF)
     run("reboot")
 end)

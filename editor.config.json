@@ -29,7 +29,8 @@
             "jsImgNames": [
               "_lua/_Lua/shellpp_ii-3.101.036.bin",
               "_lua/_Lua/shellpp_ii-3.101.043.bin",
-              "_lua/_Lua/shellpp_ii_icon.bin"
+              "_lua/_Lua/shellpp_ii_icon.bin",
+              "_lua/_Lua/shellpp_ii_settings_icon.bin"
             ],
             "fileRef": "layout引用"
           }

@@ -6,6 +6,7 @@
         <File fileName="_lua/_Lua/shellpp_ii-3.101.036.bin" name="_lua/_Lua/shellpp_ii-3.101.036.bin"/>
         <File fileName="_lua/_Lua/shellpp_ii-3.101.043.bin" name="_lua/_Lua/shellpp_ii-3.101.043.bin"/>
         <File fileName="_lua/_Lua/shellpp_ii_icon.bin" name="_lua/_Lua/shellpp_ii_icon.bin"/>
+        <File fileName="_lua/_Lua/shellpp_ii_settings_icon.bin" name="_lua/_Lua/shellpp_ii_settings_icon.bin"/>
     </Resources>
     <Theme type="normal" name="样式1" bgColor="#000000" isPhotoAlbumWatchface="false" preview="@Image1">
         <Layout ref="@_lua/_Lua/main.lua" x="0" y="0"/>
